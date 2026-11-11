@@ -1,6 +1,16 @@
 # Adaptive Fading AI: participant app (prototype)
 
-The participant-facing interface for our DS4101 Track 1 study, built from Daksh's
+**Rishaan Damani and Daksh Bathla** · DS4101 Human-Technology Interaction, Track 1
+(Experimentation) · Plaksha University, Monsoon 2026
+
+An AI tutor that withdraws help as the student shows mastery, so the skill survives when
+the AI is gone. Students who practise with unrestricted AI score higher in practice but
+lower on exams once the AI is removed (Bastani et al., 2025, PNAS). We test whether
+fading the help, driven by Bayesian Knowledge Tracing, fixes that.
+
+![Project summary](docs/summary.png)
+
+This repo is the participant-facing interface for the study, built from the team's
 October check-in deck. It runs the full session (consent, background questions,
 7-problem warm-up, video lesson, 12 practice problems with an AI tutor, 10-problem
 final test) for all three groups:

@@ -94,6 +94,8 @@ npm run build:artifact   # one shareable HTML page in dist-artifact/
 - **Problems**: `src/content/problems.ts`. The topic (Bayes' rule word problems) is a
   placeholder, since the deck only says "same topic". Answers and worked solutions are
   computed from each problem's three rates, so they can't contain arithmetic slips.
+- **Lesson video**: `VIDEO` at the top of `src/phases/Lesson.tsx` (a YouTube id). Now
+  3Blue1Brown's "The medical test paradox, and redesigning Bayes' rule" (21 min).
 - **What the tutor says**: `tutorReply()` in `problems.ts`. In the real app this becomes
   one fixed LLM prompt per help level.
 - **Exported data**: `src/export/csv.ts` writes the two CSVs. `exportSession()` in

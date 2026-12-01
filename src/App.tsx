@@ -4,8 +4,11 @@ import { ResearcherPanel } from './components/ResearcherPanel';
 import { BANK } from './content/problems';
 import { isExportable } from './export/csv';
 import { Assign } from './phases/Assign';
+import { AutoAssign, NoLink } from './phases/Remote';
+import { RemoteResearcher } from './phases/RemoteResearcher';
+import { linkId, markSent, REMOTE, type RemoteError, submitSession, wasSent } from './remote';
 import { Consent } from './phases/Consent';
-import { Done } from './phases/Done';
+import { Done, type SendState } from './phases/Done';
 import { Intake } from './phases/Intake';
 import { Lesson } from './phases/Lesson';
 import { Practice } from './phases/Practice';
@@ -57,14 +60,17 @@ interface ScreenProps {
   sessions: Session[];
   onSessions: (list: Session[]) => void;
   saved: boolean | null;
+  send: SendState | null;
+  sendError: string;
+  onRetry: () => void;
 }
 
-function Screen({ s, dispatch, sessions, onSessions, saved }: ScreenProps) {
+function Screen({ s, dispatch, sessions, onSessions, saved, send, sendError, onRetry }: ScreenProps) {
   switch (s.phase) {
     case 'setup':
-      return <Setup dispatch={dispatch} sessions={sessions} onSessions={onSessions} />;
+      return REMOTE ? <NoLink /> : <Setup dispatch={dispatch} sessions={sessions} onSessions={onSessions} />;
     case 'assign':
-      return <Assign s={s} dispatch={dispatch} />;
+      return REMOTE ? <AutoAssign s={s} dispatch={dispatch} /> : <Assign s={s} dispatch={dispatch} />;
     case 'consent':
       return <Consent dispatch={dispatch} study={!s.prototype} />;
     case 'intake':
@@ -77,26 +83,77 @@ function Screen({ s, dispatch, sessions, onSessions, saved }: ScreenProps) {
     case 'practice':
       return <Practice s={s} dispatch={dispatch} />;
     case 'done':
-      return <Done s={s} saved={saved} dispatch={dispatch} />;
+      return <Done s={s} saved={saved} send={send} sendError={sendError} onRetry={onRetry} dispatch={dispatch} />;
   }
 }
 
-const teamFromHash = () => (typeof location !== 'undefined' ? location.hash === '#team' : false);
+const hash = () => (typeof location !== 'undefined' ? location.hash : '');
+
+/**
+ * Where a page load starts. In person: the session in progress, else researcher setup.
+ * Remote: the personal link decides. The same ID resumes its own session; a new ID starts fresh.
+ */
+function initialSession(): Session {
+  const saved = loadSession();
+  if (!REMOTE) return saved ?? newSession('A', Date.now(), true);
+  const id = linkId();
+  if (!id) return newSession('A', Date.now(), true);
+  if (saved && !saved.prototype && saved.learnerId === id) return saved;
+  return reducer(newSession('A', Date.now(), true), { type: 'setup', learnerId: id, now: Date.now() });
+}
 
 export default function App() {
-  const [s, dispatch] = useReducer(reducer, null, () => loadSession() ?? newSession('A', Date.now(), true));
+  const [s, dispatch] = useReducer(reducer, null, initialSession);
   const [researcher, setResearcher] = useState(loadResearcherOpen);
-  const [team, setTeam] = useState(teamFromHash);
+  const [where, setWhere] = useState(hash);
   const [sessions, setSessions] = useState(loadStudySessions);
   const [saved, setSaved] = useState<boolean | null>(null);
+  const [send, setSend] = useState<SendState | null>(null);
+  const [sendError, setSendError] = useState('');
+  const [retry, setRetry] = useState(0);
+  const team = !REMOTE && where === '#team';
 
   useEffect(() => saveSession(s), [s]);
   useEffect(() => saveResearcherOpen(researcher), [researcher]);
   useEffect(() => {
-    const on = () => setTeam(teamFromHash());
+    const on = () => setWhere(hash());
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
+
+  // Remote: on load, quietly resend any finished session in this browser the server never got
+  // (e.g. a dropped connection before another student used the same computer).
+  useEffect(() => {
+    if (!REMOTE) return;
+    for (const old of loadStudySessions()) {
+      if (isExportable(old) && !wasSent(old) && old.learnerId !== s.learnerId) {
+        submitSession(old).then(() => markSent(old), () => undefined);
+      }
+    }
+    // Once per page load.
+  }, []);
+
+  // Remote: send the finished session; it stays in this browser until the server has it.
+  useEffect(() => {
+    if (!REMOTE || !isExportable(s)) return setSend(null);
+    if (wasSent(s)) return setSend('sent');
+    setSend('sending');
+    setSendError('');
+    let live = true;
+    submitSession(s)
+      .then(() => {
+        markSent(s);
+        if (live) setSend('sent');
+      })
+      .catch((e: RemoteError) => {
+        if (!live) return;
+        setSend(e.status === 409 ? 'duplicate' : 'failed');
+        setSendError(e.message);
+      });
+    return () => {
+      live = false;
+    };
+  }, [s, retry]);
 
   function updateSessions(list: Session[]) {
     setSessions(list);
@@ -104,6 +161,7 @@ export default function App() {
   }
 
   // A finished study session joins the list kept on this laptop (once; refreshes are harmless).
+  // Remote too, as a local copy in case sending fails.
   useEffect(() => {
     if (!isExportable(s)) return setSaved(null);
     const stored = loadStudySessions();
@@ -132,10 +190,23 @@ export default function App() {
             Learning with an AI tutor
             <span>DS4101 study session · Plaksha University</span>
           </div>
-          <Progress s={s} />
+          {!(REMOTE && where === '#researcher') && <Progress s={s} />}
         </header>
         <main className="stage">
-          <Screen s={s} dispatch={dispatch} sessions={sessions} onSessions={updateSessions} saved={saved} />
+          {REMOTE && where === '#researcher' ? (
+            <RemoteResearcher />
+          ) : (
+            <Screen
+              s={s}
+              dispatch={dispatch}
+              sessions={sessions}
+              onSessions={updateSessions}
+              saved={saved}
+              send={send}
+              sendError={sendError}
+              onRetry={() => setRetry((n) => n + 1)}
+            />
+          )}
         </main>
       </div>
       {team && researcher && <ResearcherPanel s={s} onClose={() => setResearcher(false)} />}

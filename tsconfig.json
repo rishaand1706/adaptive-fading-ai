@@ -24,6 +24,9 @@
   "include": [
     "src",
     "tests",
+    "api",
+    "server",
+    "scripts",
     "vite.config.ts"
   ]
 }

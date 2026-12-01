@@ -1,4 +1,5 @@
 import { type Dispatch, type FormEvent, useState } from 'react';
+import { REMOTE } from '../remote';
 import { exampleParticipantCode, hashParticipantCode } from '../state/persist';
 import type { Action } from '../state/session';
 
@@ -24,8 +25,8 @@ export function Consent({ dispatch, study }: { dispatch: Dispatch<Action>; study
         <p className="eyebrow">Participant information</p>
         <h1>Before you start</h1>
         <p className="lead">
-          This study looks at how students learn with help from an AI tutor. It takes about an hour, on this laptop,
-          in one sitting.
+          This study looks at how students learn with help from an AI tutor. It takes about 70 minutes,{' '}
+          {REMOTE ? 'on your own laptop or desktop computer' : 'on this laptop'}, in one sitting.
         </p>
       </div>
 
@@ -35,7 +36,7 @@ export function Consent({ dispatch, study }: { dispatch: Dispatch<Action>; study
           <ol>
             <li>Answer four questions about yourself.</li>
             <li>Solve 7 warm-up problems on your own.</li>
-            <li>Watch a short video lesson.</li>
+            <li>Watch a 21-minute video lesson.</li>
             <li>Solve 12 practice problems with an AI tutor.</li>
             <li>Solve 10 final problems on your own.</li>
           </ol>
@@ -44,7 +45,7 @@ export function Consent({ dispatch, study }: { dispatch: Dispatch<Action>; study
           <h2>What we record</h2>
           <p>
             Your answers, how long each problem takes, and when you ask the AI for help. We never store your name, only
-            the study ID on your desk card.
+            the study ID {REMOTE ? 'in your link' : 'on your desk card'}.
           </p>
         </section>
         <section>
@@ -63,6 +64,14 @@ export function Consent({ dispatch, study }: { dispatch: Dispatch<Action>; study
           </p>
         </section>
       </div>
+
+      {REMOTE && (
+        <p className="lead">
+          <strong>Please work alone</strong> and don't use ChatGPT, other AI tools or other websites while you take part. We
+          are measuring what you learn, so outside help would make your answers unusable. Keep this tab open until the end;
+          if you close it, the same link picks up where you left off.
+        </p>
+      )}
 
       <hr className="divider" />
 

@@ -48,6 +48,34 @@ JSON backup on each, import them all on one laptop, then download the CSVs.
 Add `#team` to the address for the study-team bar (switch group, jump to any screen,
 researcher view). Runs started from that bar are never saved as study data.
 
+## Remote study (hosted)
+
+The hosted build (`VITE_REMOTE=1`, set in `vercel.json`) lets students take part on their
+own computers. Live at https://adaptive-fading-ai.vercel.app.
+
+- **Students** open a personal link, `https://adaptive-fading-ai.vercel.app/?id=p-031`.
+  Closing the tab and reopening the same link resumes where they were. Each study ID can
+  finish once; a second run is refused.
+- **Groups** are assigned by the server after the warm-up, by minimisation: each student
+  joins the group that keeps A, B and C most alike on size, warm-up score band (0-2, 3-4,
+  5-7), year and programme. Ties are broken at random.
+- **Data** goes to a private Vercel Blob store (`server/store.ts`). The student endpoints
+  only accept data; nothing they call returns stored records.
+- **Researcher page**: `/#researcher`. It asks for the researcher key (the `ADMIN_KEY`
+  environment variable on Vercel), then shows finished and unfinished students, downloads
+  `observations.csv` and `results.csv`, deletes a student's data, and makes student links.
+
+| Endpoint | Who | What |
+|---|---|---|
+| `POST /api/assign` | student browser | group for this study ID (same answer on repeat calls) |
+| `POST /api/sessions` | student browser | stores a finished session |
+| `GET /api/admin` | researcher key | every finished session and group assignment |
+| `DELETE /api/admin?id=…` | researcher key | removes one student's data |
+
+Deploy with `vercel deploy --prod` from this folder (the Vercel project is not linked to
+GitHub, so pushes don't deploy). To change the researcher key, replace `ADMIN_KEY` in the
+Vercel project settings and redeploy.
+
 ## The exported files
 
 `observations.csv` has 29 rows per learner (7 warm-up, 12 practice, 10 final), sorted by
@@ -83,7 +111,7 @@ folder you give; keep it out of this repo.
 ```sh
 npm install
 npm run dev              # local app at http://localhost:5173
-npm test                 # 132 tests: BKT math, every answer, sessions, the export format
+npm test                 # 144 tests: BKT math, every answer, sessions, export format, server
 npm run build:artifact   # one shareable HTML page in dist-artifact/
 ```
 

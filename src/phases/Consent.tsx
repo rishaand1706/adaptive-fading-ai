@@ -2,16 +2,18 @@ import { type Dispatch, type FormEvent, useState } from 'react';
 import { exampleParticipantCode, hashParticipantCode } from '../state/persist';
 import type { Action } from '../state/session';
 
-export function Consent({ dispatch }: { dispatch: Dispatch<Action> }) {
+/** `study`: the researcher already typed the study ID at setup, so no code is asked for here. */
+export function Consent({ dispatch, study }: { dispatch: Dispatch<Action>; study: boolean }) {
   const [code, setCode] = useState(exampleParticipantCode);
   const [agree, setAgree] = useState(false);
   const [busy, setBusy] = useState(false);
-  const ready = agree && code.trim().length > 0 && !busy;
+  const ready = agree && (study || code.trim().length > 0) && !busy;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!ready) return;
     setBusy(true);
+    if (study) return dispatch({ type: 'consent', now: Date.now() });
     const sessionId = await hashParticipantCode(code);
     dispatch({ type: 'consent', sessionId, now: Date.now() });
   }
@@ -41,8 +43,8 @@ export function Consent({ dispatch }: { dispatch: Dispatch<Action> }) {
         <section>
           <h2>What we record</h2>
           <p>
-            Your answers, how long each problem takes, and when you ask the AI for help. We never store your name. Your
-            participant code is turned into a scrambled ID before anything is saved.
+            Your answers, how long each problem takes, and when you ask the AI for help. We never store your name, only
+            the study ID on your desk card.
           </p>
         </section>
         <section>
@@ -64,18 +66,20 @@ export function Consent({ dispatch }: { dispatch: Dispatch<Action> }) {
 
       <hr className="divider" />
 
-      <div className="field">
-        <label htmlFor="participant-code">Participant code</label>
-        <input
-          id="participant-code"
-          className="input"
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          autoComplete="off"
-          spellCheck={false}
-        />
-        <span className="help">It's on the card at your desk.</span>
-      </div>
+      {!study && (
+        <div className="field">
+          <label htmlFor="participant-code">Participant code</label>
+          <input
+            id="participant-code"
+            className="input"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <span className="help">It's on the card at your desk.</span>
+        </div>
+      )}
 
       <label className="check" htmlFor="agree">
         <input id="agree" type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />

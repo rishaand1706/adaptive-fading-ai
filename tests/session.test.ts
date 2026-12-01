@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { answerPercent } from '../src/content/bayes';
-import type { Problem } from '../src/content/problems';
+import { OFF_REPLY, type Problem } from '../src/content/problems';
 import { LEVEL_RANK, type Group, type HelpLevel } from '../src/engine/bkt';
 import { type Action, currentHelp, currentProblem, type EventType, newSession, reducer, type Session } from '../src/state/session';
 
@@ -22,7 +22,7 @@ function simulate(group: Group, plan: (p: Problem, i: number) => Plan) {
   };
 
   d({ type: 'consent', sessionId: 'test' });
-  d({ type: 'intake', intake: { major: 'CS', year: '3', cgpa: '8.5', aiUse: 'Daily' } });
+  d({ type: 'intake', intake: { major: 'CSAI', year: '3', cgpa: '8.5', aiHours: '4' } });
   d({ type: 'start_phase' });
   for (let i = 0; i < 7; i++) d({ type: 'test_answer', value: '50', skipped: i === 6, dt: 30_000 });
   expect(s.phase).toBe('lesson');
@@ -116,12 +116,47 @@ describe('session record', () => {
     expect(s.final).toHaveLength(10);
   });
 
-  it('ignores help requests once group C is at "none"', () => {
+  it('logs a help request at "none": the tutor says it is off, and the answer is not clean', () => {
     let s = reducer(newSession('C', 0), { type: 'jump', target: 'practice-none', sessionId: 'x', now: 1 });
     expect(currentHelp(s)).toBe('none');
-    const before = s;
-    s = reducer(s, { type: 'ask', text: 'help', now: 2 });
-    expect(s).toBe(before);
+    const t0 = s.current!.startedAt;
+    s = reducer(s, { type: 'ask', text: 'help', now: t0 + 5_000 });
+    s = reducer(s, { type: 'tutor_reply', now: t0 + 6_000 });
+    expect(s.current!.chat.at(-1)).toEqual({ from: 'tutor', text: OFF_REPLY });
+    s = reducer(s, { type: 'attempt', value: answerPercent(currentProblem(s)!).toFixed(1), now: t0 + 50_000 });
+    s = reducer(s, { type: 'next', now: t0 + 52_000 });
+    const r = s.practice.at(-1)!;
+    expect([r.help, r.helpRequests, r.helpBeforeFirstTry, r.clean]).toEqual(['none', 1, true, false]);
+  });
+
+  it('allows asking after a right answer; that does not count as asking first', () => {
+    let s = reducer(newSession('B', 0), { type: 'jump', target: 'practice', sessionId: 'x', now: 0 });
+    s = reducer(s, { type: 'start_phase', now: 1_000 });
+    s = reducer(s, { type: 'attempt', value: answerPercent(currentProblem(s)!).toFixed(1), now: 61_000 });
+    s = reducer(s, { type: 'ask', text: 'why?', now: 70_000 });
+    s = reducer(s, { type: 'tutor_reply', now: 71_000 });
+    s = reducer(s, { type: 'next', now: 90_000 });
+    const r = s.practice[0];
+    expect([r.helpRequests, r.helpBeforeFirstTry, r.clean]).toEqual([1, false, true]);
+    expect([r.firstTryMs, r.totalMs]).toEqual([60_000, 70_000]); // total ends at the tutor's last reply, not at "Next"
+  });
+
+  it('caps help at two requests per problem', () => {
+    let s = reducer(newSession('A', 0), { type: 'jump', target: 'practice', sessionId: 'x', now: 0 });
+    s = reducer(s, { type: 'start_phase', now: 0 });
+    for (let i = 0; i < 4; i++) {
+      s = reducer(s, { type: 'ask', text: 'help', now: 1_000 + i * 2_000 });
+      s = reducer(s, { type: 'tutor_reply', now: 2_000 + i * 2_000 });
+    }
+    expect(s.current!.helpRequests).toBe(2);
+  });
+
+  it('total time equals first-try time when the student answers once and never asks', () => {
+    let s = reducer(newSession('C', 0), { type: 'jump', target: 'practice', sessionId: 'x', now: 0 });
+    s = reducer(s, { type: 'start_phase', now: 0 });
+    s = reducer(s, { type: 'attempt', value: answerPercent(currentProblem(s)!).toFixed(1), now: 45_000 });
+    s = reducer(s, { type: 'next', now: 49_000 });
+    expect([s.practice[0].firstTryMs, s.practice[0].totalMs]).toEqual([45_000, 45_000]);
   });
 
   it('jumps land where their menu labels say, with a real record behind them', () => {

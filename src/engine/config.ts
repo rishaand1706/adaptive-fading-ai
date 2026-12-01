@@ -29,4 +29,5 @@ export const CLEAN = {
 
 export const ANSWER_TOLERANCE_POINTS = 0.5; // percentage points either side
 export const MAX_PRACTICE_ATTEMPTS = 3; // then the student may move on
+export const MAX_HELP_REQUESTS = 2; // per practice problem: the tutor has two different replies per level
 export const COUNTS = { baseline: 7, practice: 12, final: 10 };

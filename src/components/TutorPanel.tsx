@@ -1,5 +1,6 @@
 import { type Dispatch, type FormEvent, useEffect, useRef, useState } from 'react';
 import type { HelpLevel } from '../engine/bkt';
+import { MAX_HELP_REQUESTS } from '../engine/config';
 import { OFFER } from '../labels';
 import type { Action, ChatMsg } from '../state/session';
 
@@ -9,6 +10,7 @@ interface Props {
   typing: boolean;
   solved: boolean;
   outOfTries: boolean;
+  requests: number;
   dispatch: Dispatch<Action>;
 }
 
@@ -16,12 +18,20 @@ interface Props {
  * The AI tutor. It looks the same in all three groups; only what it says changes.
  * Replies are scripted in the prototype and come from an LLM in the real app.
  */
-export function TutorPanel({ help, chat, typing, solved, outOfTries, dispatch }: Props) {
+export function TutorPanel({ help, chat, typing, solved, outOfTries, requests, dispatch }: Props) {
   const [text, setText] = useState('');
   const log = useRef<HTMLDivElement>(null);
   const off = help === 'none';
   const finished = solved || outOfTries;
-  const canAsk = !off && !finished && !typing;
+  const usedUp = requests >= MAX_HELP_REQUESTS;
+  // Students can still ask after answering (to check the method) and at "no help", where
+  // the tutor replies that it is off. Every request is logged; two per problem at most.
+  const canAsk = !typing && !usedUp;
+  const placeholder = usedUp
+    ? `You've asked ${MAX_HELP_REQUESTS} times on this problem`
+    : finished
+      ? 'Ask about the method…'
+      : 'Ask about this problem…';
 
   // Scroll the chat box only, never the page: on phones the tutor sits below the problem.
   useEffect(() => {
@@ -79,32 +89,30 @@ export function TutorPanel({ help, chat, typing, solved, outOfTries, dispatch }:
         )}
       </div>
 
-      {!off && (
-        <form className="tutor-foot" onSubmit={submit}>
-          <div className="ask-row">
-            <label htmlFor="ask" className="sr-only">
-              Ask the tutor
-            </label>
-            <input
-              id="ask"
-              className="input"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder={finished ? 'Done with this problem' : 'Ask about this problem…'}
-              disabled={!canAsk}
-              autoComplete="off"
-            />
-            <button className="btn small" type="submit" disabled={!canAsk || !text.trim()}>
-              Send
-            </button>
-          </div>
-          <div className="row">
-            <button type="button" className="btn quiet small" disabled={!canAsk} onClick={() => ask("I'm stuck. Can you help?")}>
-              I'm stuck
-            </button>
-          </div>
-        </form>
-      )}
+      <form className="tutor-foot" onSubmit={submit}>
+        <div className="ask-row">
+          <label htmlFor="ask" className="sr-only">
+            Ask the tutor
+          </label>
+          <input
+            id="ask"
+            className="input"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={placeholder}
+            disabled={!canAsk}
+            autoComplete="off"
+          />
+          <button className="btn small" type="submit" disabled={!canAsk || !text.trim()}>
+            Send
+          </button>
+        </div>
+        <div className="row">
+          <button type="button" className="btn quiet small" disabled={!canAsk} onClick={() => ask("I'm stuck. Can you help?")}>
+            I'm stuck
+          </button>
+        </div>
+      </form>
     </aside>
   );
 }

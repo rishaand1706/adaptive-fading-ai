@@ -1125,7 +1125,8 @@ fieldset.field {
   font-weight: 500;
 }
 
-.rtable td.num {
+.rtable td.num,
+.rtable th.num {
   text-align: right;
 }
 

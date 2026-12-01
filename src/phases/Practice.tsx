@@ -52,6 +52,7 @@ export function Practice({ s, dispatch }: { s: Session; dispatch: Dispatch<Actio
         typing={c.tutorTyping}
         solved={c.solved}
         outOfTries={outOfTries}
+        requests={c.helpRequests}
         dispatch={dispatch}
       />
     </div>

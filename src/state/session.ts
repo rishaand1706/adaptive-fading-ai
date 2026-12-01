@@ -13,15 +13,15 @@ import {
   type Group,
   type HelpLevel,
 } from '../engine/bkt';
-import { ANSWER_TOLERANCE_POINTS, BKT, CLEAN, FADE, MAX_PRACTICE_ATTEMPTS } from '../engine/config';
+import { ANSWER_TOLERANCE_POINTS, BKT, CLEAN, FADE, MAX_HELP_REQUESTS, MAX_PRACTICE_ATTEMPTS } from '../engine/config';
 
-export type Phase = 'consent' | 'intake' | 'baseline' | 'lesson' | 'practice' | 'final' | 'done';
+export type Phase = 'setup' | 'consent' | 'intake' | 'baseline' | 'assign' | 'lesson' | 'practice' | 'final' | 'done';
 
 export interface Intake {
-  major: string;
-  year: string;
+  major: string; // programme code, e.g. "CSAI", or the student's own text for "Other"
+  year: string; // "1" to "4"
   cgpa: string; // "" when the student prefers not to say
-  aiUse: string;
+  aiHours: string; // hours a week using AI tools for study, as typed
 }
 
 export interface TestAnswer {
@@ -64,12 +64,16 @@ export interface Attempting {
   firstTryMs: number | null;
   helpRequests: number;
   helpBeforeFirstTry: boolean;
+  /** Time of the student's last answer or the tutor's last reply. total_time_seconds ends here. */
+  lastAt: number;
   chat: ChatMsg[];
   tutorTyping: boolean;
 }
 
 export type EventType =
   | 'session_started'
+  | 'session_setup'
+  | 'group_assigned'
   | 'consent_given'
   | 'survey_submitted'
   | 'phase_started'
@@ -91,8 +95,14 @@ export interface TelemetryEvent {
 }
 
 export interface Session {
-  v: 1;
+  v: 2;
   sessionId: string | null;
+  /** Study ID typed by the researcher at setup, e.g. "p-001". null in prototype runs. */
+  learnerId: string | null;
+  /** Prototype runs (team bar: restart, jump) are never saved as study data. */
+  prototype: boolean;
+  /** False until the researcher assigns the group after the warm-up. */
+  assigned: boolean;
   group: Group;
   phase: Phase;
   /** Problem index within the phase; -1 is the phase's intro screen. */
@@ -122,7 +132,10 @@ export type JumpTarget =
   | 'done';
 
 export type Action =
-  | { type: 'consent'; sessionId: string; now: number }
+  | { type: 'setup'; learnerId: string; now: number }
+  | { type: 'consent'; sessionId?: string; now: number }
+  | { type: 'assign'; group: Group; now: number }
+  | { type: 'new_participant'; now: number }
   | { type: 'intake'; intake: Intake; now: number }
   | { type: 'start_phase'; now: number }
   | { type: 'test_answer'; value: string; skipped: boolean; now: number }
@@ -134,12 +147,19 @@ export type Action =
   | { type: 'restart'; group: Group; now: number }
   | { type: 'jump'; target: JumpTarget; sessionId: string; now: number };
 
-export function newSession(group: Group, now: number): Session {
+/**
+ * A study session starts at the researcher's setup screen and gets its group after the
+ * warm-up. A prototype session (team bar) starts at consent with its group already set.
+ */
+export function newSession(group: Group, now: number, study = false): Session {
   return {
-    v: 1,
+    v: 2,
     sessionId: null,
+    learnerId: null,
+    prototype: !study,
+    assigned: !study,
     group,
-    phase: 'consent',
+    phase: study ? 'setup' : 'consent',
     index: -1,
     intake: null,
     baseline: [],
@@ -149,7 +169,7 @@ export function newSession(group: Group, now: number): Session {
     pLearned: BKT.pInit,
     fadeLevel: levelForMastery(BKT.pInit),
     startedAt: now,
-    events: [{ t: now, type: 'session_started', phase: 'consent', data: { group } }],
+    events: [{ t: now, type: 'session_started', phase: study ? 'setup' : 'consent', data: study ? {} : { group } }],
   };
 }
 
@@ -172,6 +192,7 @@ function fresh(now: number, chat: ChatMsg[] = []): Attempting {
     firstTryMs: null,
     helpRequests: 0,
     helpBeforeFirstTry: false,
+    lastAt: now,
     chat,
     tutorTyping: false,
   };
@@ -203,11 +224,35 @@ const LEVEL_NOTICE: Record<FadeLevel, string> = {
 
 export function reducer(s: Session, a: Action): Session {
   switch (a.type) {
+    case 'setup': {
+      const id = a.learnerId.trim();
+      if (s.phase !== 'setup' || !id) return s;
+      const next = { ...s, learnerId: id, sessionId: `session_${id}`, events: log(s, a.now, 'session_setup', { learnerId: id }) };
+      return enter(next, 'consent', a.now);
+    }
+
     case 'consent': {
       if (s.phase !== 'consent') return s;
-      const next = { ...s, sessionId: a.sessionId, events: log(s, a.now, 'consent_given') };
+      const sessionId = s.sessionId ?? a.sessionId ?? null;
+      const next = { ...s, sessionId, events: log(s, a.now, 'consent_given') };
       return enter(next, 'intake', a.now);
     }
+
+    case 'assign': {
+      if (s.phase !== 'assign') return s;
+      const next: Session = {
+        ...s,
+        group: a.group,
+        assigned: true,
+        pLearned: BKT.pInit,
+        fadeLevel: levelForMastery(BKT.pInit),
+        events: log(s, a.now, 'group_assigned', { group: a.group }),
+      };
+      return enter(next, 'lesson', a.now);
+    }
+
+    case 'new_participant':
+      return newSession('A', a.now, true);
 
     case 'intake': {
       if (s.phase !== 'intake') return s;
@@ -234,7 +279,8 @@ export function reducer(s: Session, a: Action): Session {
       const next: Session =
         s.phase === 'baseline' ? { ...s, baseline: [...s.baseline, answer], events } : { ...s, final: [...s.final, answer], events };
       if (s.index + 1 < BANK[s.phase].length) return show(next, s.index + 1, a.now);
-      return enter(next, s.phase === 'baseline' ? 'lesson' : 'done', a.now);
+      if (s.phase === 'final') return enter(next, 'done', a.now);
+      return enter(next, s.assigned ? 'lesson' : 'assign', a.now);
     }
 
     case 'lesson_done': {
@@ -255,6 +301,7 @@ export function reducer(s: Session, a: Action): Session {
         lastAnswerWrong: !correct,
         firstTryCorrect: first ? correct : c.firstTryCorrect,
         firstTryMs: first ? a.now - c.startedAt : c.firstTryMs,
+        lastAt: Math.max(c.lastAt, a.now),
       };
       const data = { value: a.value, correct, attempt: current.attempts, ms: a.now - c.startedAt, help: currentHelp(s) };
       return { ...s, current, events: log(s, a.now, 'answer_submitted', data) };
@@ -263,11 +310,14 @@ export function reducer(s: Session, a: Action): Session {
     case 'ask': {
       const c = s.current;
       const help = currentHelp(s);
-      if (s.phase !== 'practice' || !c || c.solved || c.tutorTyping || help === 'none') return s;
+      // Asking stays open after a right answer (to check the method) and at "no help",
+      // where the tutor says it is off. Both still count as help-seeking in the data.
+      if (s.phase !== 'practice' || !c || c.tutorTyping || c.helpRequests >= MAX_HELP_REQUESTS) return s;
       const current: Attempting = {
         ...c,
         helpRequests: c.helpRequests + 1,
         helpBeforeFirstTry: c.helpBeforeFirstTry || c.firstTryCorrect === null,
+        lastAt: Math.max(c.lastAt, a.now),
         chat: [...c.chat, { from: 'student', text: a.text }],
         tutorTyping: true,
       };
@@ -281,7 +331,7 @@ export function reducer(s: Session, a: Action): Session {
       if (!problem || !c || !c.tutorTyping) return s;
       const help = currentHelp(s);
       const text = tutorReply(problem, help, c.helpRequests - 1);
-      const current: Attempting = { ...c, chat: [...c.chat, { from: 'tutor', text }], tutorTyping: false };
+      const current: Attempting = { ...c, chat: [...c.chat, { from: 'tutor', text }], tutorTyping: false, lastAt: Math.max(c.lastAt, a.now) };
       return { ...s, current, events: log(s, a.now, 'help_shown', { help, chars: text.length }) };
     }
 
@@ -309,7 +359,7 @@ export function reducer(s: Session, a: Action): Session {
         helpBeforeFirstTry: c.helpBeforeFirstTry,
         helpRequests: c.helpRequests,
         firstTryMs,
-        totalMs: a.now - c.startedAt,
+        totalMs: c.lastAt - c.startedAt,
         clean,
         reasons,
         pBefore,
@@ -369,6 +419,7 @@ function replay(s: Session, script: boolean[], now: number): Session {
  */
 function jump(group: Group, target: JumpTarget, sessionId: string, now: number): Session {
   const base: Session = { ...newSession(group, now), sessionId: target === 'consent' ? null : sessionId };
+  // newSession(group, now) is a prototype session: never saved as study data.
   const marked = { ...base, events: [...base.events, { t: now, type: 'prototype_jump' as const, phase: base.phase, data: { target } }] };
   switch (target) {
     case 'consent':
@@ -390,6 +441,7 @@ function jump(group: Group, target: JumpTarget, sessionId: string, now: number):
 export function exportSession(s: Session) {
   return {
     sessionId: s.sessionId,
+    learnerId: s.learnerId,
     group: s.group,
     intake: s.intake,
     baseline: s.baseline,

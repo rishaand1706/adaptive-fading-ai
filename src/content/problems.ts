@@ -256,6 +256,9 @@ export function fullSolution(x: Problem): string {
   );
 }
 
+/** What the tutor says when a student asks for help at the "no help" level. The request is still logged. */
+export const OFF_REPLY = "The AI is off for this problem, so I can't help here. You'll still see whether each answer is right.";
+
 /**
  * What the scripted tutor says on the nth request (0-based) for this problem.
  * In the real app this becomes one fixed LLM prompt per help level.
@@ -269,6 +272,6 @@ export function tutorReply(x: Problem, level: HelpLevel, nth: number): string {
     case 'hint':
       return nth === 0 ? strategyHint(x) : tableHint(x);
     case 'none':
-      return '';
+      return OFF_REPLY;
   }
 }

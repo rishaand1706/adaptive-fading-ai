@@ -1,4 +1,4 @@
-# Adaptive Fading AI: participant app (prototype)
+# Adaptive Fading AI: participant app
 
 **Rishaan Damani and Daksh Bathla** · DS4101 Human-Technology Interaction, Track 1
 (Experimentation) · Plaksha University, Monsoon 2026
@@ -21,15 +21,69 @@ final test) for all three groups:
 | B · Fixed hints | Strategy hint | Same on every problem |
 | C · Adaptive fading | Worked step → strategy hint → no help | Steps down as BKT mastery rises, never back up |
 
-This is v1: tutor replies are scripted and nothing leaves the browser. It is the
-React front end of the planned React + FastAPI app.
+Tutor replies are scripted (one fixed reply per help level and request) and nothing
+leaves the laptop: finished sessions are kept in the browser until the researcher
+downloads them.
+
+> **Study build, reconstructed 1 December 2026.** This version was rebuilt to write the
+> same two files as the study's data export (`observations.csv`, `results.csv`). It is not
+> the original build used for data collection. `npm run replay` checks a data set against
+> it (see below).
+
+## Running a session
+
+1. **Researcher setup.** Type the participant's study ID (e.g. `p-001`) and hand over the
+   laptop.
+2. Consent, four background questions (programme, year, CGPA, weekly hours of AI use), and
+   the 7-problem warm-up.
+3. **Group assignment.** The screen asks the participant to call the researcher, who
+   picks A, B or C from the balancing sheet. The participant sees letters only.
+4. Video lesson, 12 practice problems with the group's tutor, 10-problem final test.
+5. The session is saved on the laptop. **Next participant** returns to setup.
+
+The setup screen lists the finished sessions on the laptop and downloads
+`observations.csv` and `results.csv`. Each laptop keeps its own sessions: download a
+JSON backup on each, import them all on one laptop, then download the CSVs.
+
+Add `#team` to the address for the study-team bar (switch group, jump to any screen,
+researcher view). Runs started from that bar are never saved as study data.
+
+## The exported files
+
+`observations.csv` has 29 rows per learner (7 warm-up, 12 practice, 10 final), sorted by
+group and study ID. `results.csv` has one row per learner. Values are written the way
+Python's pandas writes them (`True`/`False`, `0.5843`, `1.0`, empty when not applicable).
+
+| Column | Meaning |
+|---|---|
+| `help_level` | `no_ai` on tests; `solution` (A), `hint` (B), or `worked` / `hint` / `none` (C) |
+| `help_requests` | Requests on this problem, at most 2. Asking after a right answer and asking at `none` (the tutor says it is off) both count |
+| `help_before_first_try` | At least one request came before the first answer |
+| `response_time_seconds` | Time from the problem appearing to the first answer |
+| `total_time_seconds` | Time to the last answer or the tutor's last reply, whichever is later |
+| `errors` | Wrong answers: attempts minus 1 if solved, else attempts |
+| `clean_bkt_observation` | Right first time, no request before it, within 1.25 × 90 s |
+| `p_learned_before` / `after` | BKT estimate before and after this problem, 5 decimals |
+| `baseline_to_final_gain_percentage_points` | 100 × (final accuracy − warm-up accuracy) |
+| `mean_practice_response_time_seconds` | Mean of the 12 practice response times |
+
+## Checking a data set against the app
+
+```sh
+npm run replay -- <folder with observations.csv and results.csv> [output folder]
+```
+
+The script rebuilds each learner's actions from their rows (right or wrong answers, help
+requests, timings), plays them through the app's reducer, exports, and reports every cell
+where the app's own output differs from the file. Participant data is read from the
+folder you give; keep it out of this repo.
 
 ## Run it
 
 ```sh
 npm install
 npm run dev              # local app at http://localhost:5173
-npm test                 # 121 tests: BKT math, every answer, full simulated sessions
+npm test                 # 132 tests: BKT math, every answer, sessions, the export format
 npm run build:artifact   # one shareable HTML page in dist-artifact/
 ```
 
@@ -42,15 +96,14 @@ npm run build:artifact   # one shareable HTML page in dist-artifact/
   computed from each problem's three rates, so they can't contain arithmetic slips.
 - **What the tutor says**: `tutorReply()` in `problems.ts`. In the real app this becomes
   one fixed LLM prompt per help level.
-- **Logged data**: `exportSession()` in `src/state/session.ts` is the record the backend
-  will receive.
+- **Exported data**: `src/export/csv.ts` writes the two CSVs. `exportSession()` in
+  `src/state/session.ts` is the full record kept for each session (every event).
 
-## Prototype-only parts
+## Study-team bar
 
-The dark bar at the top (choose the group, jump to any screen, open the researcher
-view) is for the study team. In the real study the group comes from the balanced split
-and the bar is removed. The researcher view shows P(learned), the fade trace, every
-practice problem and the raw event log.
+With `#team` in the address, a dark bar lets the team choose the group, jump to any
+screen and open the researcher view (P(learned), the fade trace, every practice problem
+and the raw event log). It is hidden from participants.
 
 ## Open decisions for the team
 
@@ -61,5 +114,7 @@ practice problem and the raw event log.
 3. What counts as evidence of mastery. Right now: right on the first try, without asking
    the AI first, within 1.25× the expected time (90 s placeholder). A student who asks
    the AI before every answer therefore never fades. Decide whether to add a cap.
-4. The participant code is hashed in the browser with a public salt, which only shows the
-   shape of the record. The real app must hash on the server with a secret salt.
+4. Every learner starts at P(learned) = 0.2. If starting values should differ by learner,
+   decide the rule and put it in `config.ts`.
+5. Study IDs are typed by the researcher and stored as they are; keep the ID-to-name list
+   off the laptops.

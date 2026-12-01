@@ -23,7 +23,10 @@ interface Props {
   dispatch: Dispatch<Action>;
 }
 
-/** Study-team controls. In the real study the group comes from the balanced split and this bar is gone. */
+/**
+ * Study-team controls, shown only with #team in the address. Runs started from here are
+ * prototype runs and never land in the study data. "Study setup" goes back to the real flow.
+ */
 export function PrototypeBar({ group, researcher, onResearcher, dispatch }: Props) {
   const [pending, setPending] = useState<Group | null>(null);
 
@@ -74,6 +77,9 @@ export function PrototypeBar({ group, researcher, onResearcher, dispatch }: Prop
           </button>
           <button className="proto-btn" onClick={() => setPending(group)}>
             Restart
+          </button>
+          <button className="proto-btn" onClick={() => dispatch({ type: 'new_participant', now: Date.now() })}>
+            Study setup
           </button>
         </div>
       </div>

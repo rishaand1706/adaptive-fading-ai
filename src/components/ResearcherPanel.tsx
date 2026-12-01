@@ -5,6 +5,8 @@ import { currentHelp, exportSession, type Session, type TelemetryEvent } from '.
 import { MasteryTrace } from './MasteryTrace';
 
 const SCREEN: Record<Session['phase'], string> = {
+  setup: 'Researcher setup',
+  assign: 'Group assignment',
   consent: 'Consent',
   intake: 'About you',
   baseline: 'Warm-up test',
